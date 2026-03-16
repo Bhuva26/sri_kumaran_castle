@@ -1,0 +1,114 @@
+"use client"
+
+import { useState } from "react"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { useAuth } from "@/contexts/auth-context"
+import { apiClient } from "@/lib/api-client"
+
+export default function AdminDashboard() {
+  const { user } = useAuth()
+  const [stats, setStats] = useState({
+    totalRooms: 0,
+    totalBookings: 0,
+    totalUsers: 0,
+    revenue: 0,
+    recentBookings: []
+  })
+
+  // Fetch dashboard stats
+  useState(() => {
+    const fetchStats = async () => {
+      try {
+        const [bookingsResponse, roomsResponse, usersResponse] = await Promise.all([
+          apiClient.getBookings({ limit: 5 }),
+          apiClient.getRooms({ limit: 100 }),
+          apiClient.getUsers({ limit: 100 })
+        ])
+
+        const bookings = (bookingsResponse as any).data?.bookings || []
+        const rooms = (roomsResponse as any).data?.rooms || []
+        const users = (usersResponse as any).data?.users || []
+  if (!user || user.role !== 'admin') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background px-4">
+        <div className="w-full max-w-md p-8 text-center">
+          <h1 className="text-2xl font-bold text-red-600">Access Denied</h1>
+          <p className="text-muted-foreground">You don't have permission to access this page.</p>
+          <p className="text-sm text-muted-foreground">Please login as an administrator.</p>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="min-h-screen bg-background p-6">
+      <div className="mb-8">
+        <h1 className="text-3xl font-bold text-foreground">Admin Dashboard</h1>
+        <p className="text-muted-foreground">Welcome back, {user?.name}</p>
+      </div>
+
+      {/* Simple Stats */}
+      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4 mb-8">
+        <div className="p-6 border rounded-lg bg-card">
+          <h3 className="text-lg font-semibold mb-2">Total Rooms</h3>
+          <p className="text-2xl font-bold text-hotel-gold">4</p>
+          <p className="text-sm text-muted-foreground">Available rooms</p>
+        </div>
+
+        <div className="p-6 border rounded-lg bg-card">
+          <h3 className="text-lg font-semibold mb-2">Total Bookings</h3>
+          <p className="text-2xl font-bold text-hotel-gold">0</p>
+          <p className="text-sm text-muted-foreground">All bookings</p>
+        </div>
+
+        <div className="p-6 border rounded-lg bg-card">
+          <h3 className="text-lg font-semibold mb-2">Total Users</h3>
+          <p className="text-2xl font-bold text-hotel-gold">0</p>
+          <p className="text-sm text-muted-foreground">Registered users</p>
+        </div>
+
+        <div className="p-6 border rounded-lg bg-card">
+          <h3 className="text-lg font-semibold mb-2">Revenue</h3>
+          <p className="text-2xl font-bold text-hotel-gold">₹0</p>
+          <p className="text-sm text-muted-foreground">Total revenue</p>
+        </div>
+      </div>
+
+      {/* Quick Actions */}
+      <div className="mt-8">
+        <div className="p-6 border rounded-lg bg-card">
+          <h3 className="text-lg font-semibold mb-4">Quick Actions</h3>
+          <div className="grid gap-4 md:grid-cols-2">
+            <button className="p-4 border rounded-lg bg-primary text-white hover:bg-primary/90">
+              Manage Rooms
+            </button>
+            <button className="p-4 border rounded-lg bg-primary text-white hover:bg-primary/90">
+              Manage Bookings
+            </button>
+            <button className="p-4 border rounded-lg bg-primary text-white hover:bg-primary/90">
+              Manage Users
+            </button>
+            <button className="p-4 border rounded-lg bg-primary text-white hover:bg-primary/90">
+              View Analytics
+            </button>
+          </div>
+        </div>
+              <button className="p-4 border rounded-lg hover:bg-accent">
+                Manage Rooms
+              </button>
+              <button className="p-4 border rounded-lg hover:bg-accent">
+                Manage Bookings
+              </button>
+              <button className="p-4 border rounded-lg hover:bg-accent">
+                Manage Users
+              </button>
+              <button className="p-4 border rounded-lg hover:bg-accent">
+                View Analytics
+              </button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  )
+}

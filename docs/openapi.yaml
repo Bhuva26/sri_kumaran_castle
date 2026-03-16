@@ -1,0 +1,976 @@
+openapi: 3.0.3
+info:
+  title: Sri Kumaran Castle Inn API
+  description: Comprehensive API for hotel booking management system
+  version: 1.0.0
+  contact:
+    name: API Support
+    email: api-support@srikumaran.com
+    url: https://srikumaran.com
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: https://api.srikumaran.com/v1
+    description: Production server
+  - url: https://api-sandbox.srikumaran.com/v1
+    description: Sandbox server
+
+paths:
+  /auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Login to the system
+      description: Authenticate user and receive JWT token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: admin@hotel.com
+                password:
+                  type: string
+                  minLength: 8
+                  example: admin123
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                  type: boolean
+                  example: true
+                  token:
+                    type: string
+                    example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                  user:
+                    $ref: '#/components/schemas/User'
+                  expiresIn:
+                    type: string
+                    example: 24h
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /auth/register:
+    post:
+      tags:
+        - Authentication
+      summary: Register a new user
+      description: Create a new user account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - email
+                - password
+                - role
+              properties:
+                name:
+                  type: string
+                  minLength: 2
+                  maxLength: 100
+                  example: John Doe
+                email:
+                  type: string
+                  format: email
+                  example: john.doe@example.com
+                password:
+                  type: string
+                  minLength: 8
+                  example: securePassword123
+                role:
+                  type: string
+                  enum: [user, staff, admin]
+                  example: user
+      responses:
+        '201':
+          description: User registered successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: User registered successfully
+                  user:
+                    $ref: '#/components/schemas/User'
+
+  /rooms:
+    get:
+      tags:
+        - Rooms
+      summary: Get all rooms
+      description: Retrieve all available rooms with filtering options
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [standard, deluxe, suite]
+        - name: minPrice
+          in: query
+          schema:
+            type: number
+            minimum: 0
+        - name: maxPrice
+          in: query
+          schema:
+            type: number
+            minimum: 0
+        - name: available
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Rooms retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Room'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+
+    post:
+      tags:
+        - Rooms
+      summary: Create a new room
+      description: Create a new room (Admin access required)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRoom'
+      responses:
+        '201':
+          description: Room created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Room'
+                  message:
+                    type: string
+                    example: Room created successfully
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Forbidden - Admin access required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /rooms/{roomId}:
+    get:
+      tags:
+        - Rooms
+      summary: Get room details
+      description: Retrieve details of a specific room
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            type: string
+            example: 1
+      responses:
+        '200':
+          description: Room details retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Room'
+        '404':
+          description: Room not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    put:
+      tags:
+        - Rooms
+      summary: Update room
+      description: Update an existing room (Admin access required)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            type: string
+            example: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRoom'
+      responses:
+        '200':
+          description: Room updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Room'
+                  message:
+                    type: string
+                    example: Room updated successfully
+
+    delete:
+      tags:
+        - Rooms
+      summary: Delete room
+      description: Delete a room (Admin access required)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            type: string
+            example: 1
+      responses:
+        '200':
+          description: Room deleted successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Room deleted successfully
+
+  /bookings:
+    get:
+      tags:
+        - Bookings
+      summary: Get all bookings
+      description: Retrieve all bookings with filtering options
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [confirmed, pending, cancelled]
+        - name: userId
+          in: query
+          schema:
+            type: string
+        - name: roomId
+          in: query
+          schema:
+            type: string
+        - name: checkIn
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: checkOut
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Bookings retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Booking'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+
+    post:
+      tags:
+        - Bookings
+      summary: Create a new booking
+      description: Create a new booking
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBooking'
+      responses:
+        '201':
+          description: Booking created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Booking'
+                  message:
+                    type: string
+                    example: Booking created successfully
+
+  /bookings/{bookingId}:
+    get:
+      tags:
+        - Bookings
+      summary: Get booking details
+      description: Retrieve details of a specific booking
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema:
+            type: string
+            example: 123
+      responses:
+        '200':
+          description: Booking details retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Booking'
+
+    put:
+      tags:
+        - Bookings
+      summary: Update booking
+      description: Update an existing booking
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema:
+            type: string
+            example: 123
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBooking'
+      responses:
+        '200':
+          description: Booking updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Booking'
+                  message:
+                    type: string
+                    example: Booking updated successfully
+
+    delete:
+      tags:
+        - Bookings
+      summary: Cancel booking
+      description: Cancel a booking
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema:
+            type: string
+            example: 123
+      responses:
+        '200':
+          description: Booking cancelled successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  message:
+                    type: string
+                    example: Booking cancelled successfully
+
+  /users/me:
+    get:
+      tags:
+        - Users
+      summary: Get current user profile
+      description: Retrieve current user profile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User profile retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/UserProfile'
+
+  /analytics/revenue:
+    get:
+      tags:
+        - Analytics
+      summary: Get revenue analytics
+      description: Retrieve revenue analytics data
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: period
+          in: query
+          schema:
+            type: string
+            enum: [7d, 30d, 90d, 1y]
+            default: 30d
+        - name: startDate
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: endDate
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Revenue analytics retrieved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/RevenueAnalytics'
+
+components:
+  schemas:
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 1
+        name:
+          type: string
+          example: John Doe
+        email:
+          type: string
+          format: email
+          example: john.doe@example.com
+        role:
+          type: string
+          enum: [admin, staff, user]
+          example: user
+        status:
+          type: string
+          enum: [active, inactive]
+          example: active
+        createdAt:
+          type: string
+          format: date-time
+          example: 2026-01-15T08:30:00Z
+        lastLogin:
+          type: string
+          format: date-time
+          example: 2026-02-19T09:30:00Z
+
+    UserProfile:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          properties:
+            profile:
+              type: object
+              properties:
+                phone:
+                  type: string
+                  example: +91 9876543210
+                address:
+                  type: string
+                  example: 123 Main St, Chennai
+                preferences:
+                  type: object
+                  properties:
+                    notifications:
+                      type: boolean
+                      example: true
+                    newsletter:
+                      type: boolean
+                      example: false
+            bookings:
+              type: array
+              items:
+                $ref: '#/components/schemas/Booking'
+
+    Room:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 1
+        name:
+          type: string
+          example: Standard Room
+        type:
+          type: string
+          enum: [standard, deluxe, suite]
+          example: standard
+        price:
+          type: number
+          example: 1500
+        capacity:
+          type: integer
+          example: 2
+        amenities:
+          type: array
+          items:
+            type: string
+          example: ["AC", "Wi-Fi", "TV"]
+        images:
+          type: array
+          items:
+            type: string
+          example: ["https://example.com/image1.jpg"]
+        available:
+          type: boolean
+          example: true
+        description:
+          type: string
+          example: Comfortable room with essential amenities
+        features:
+          type: array
+          items:
+            type: string
+          example: ["City View", "Work Desk"]
+        reviews:
+          type: object
+          properties:
+            average:
+              type: number
+              example: 4.2
+            count:
+              type: integer
+              example: 128
+
+    CreateRoom:
+      type: object
+      required:
+        - name
+        - type
+        - price
+        - capacity
+        - amenities
+        - description
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Premium Suite
+        type:
+          type: string
+          enum: [standard, deluxe, suite]
+          example: suite
+        price:
+          type: number
+          minimum: 0
+          example: 8000
+        capacity:
+          type: integer
+          minimum: 1
+          maximum: 10
+          example: 4
+        amenities:
+          type: array
+          items:
+            type: string
+          example: ["AC", "Wi-Fi", "TV", "Mini Bar", "Kitchen"]
+        description:
+          type: string
+          minLength: 10
+          maxLength: 500
+          example: Luxurious suite with premium amenities
+        features:
+          type: array
+          items:
+            type: string
+          example: ["Ocean View", "Balcony", "Living Room"]
+        images:
+          type: array
+          items:
+            type: string
+          example: ["https://example.com/image1.jpg"]
+
+    UpdateRoom:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+          example: Updated Standard Room
+        price:
+          type: number
+          minimum: 0
+          example: 1800
+        capacity:
+          type: integer
+          minimum: 1
+          maximum: 10
+          example: 2
+        amenities:
+          type: array
+          items:
+            type: string
+          example: ["AC", "Wi-Fi", "TV", "Mini Bar"]
+        available:
+          type: boolean
+          example: true
+        description:
+          type: string
+          minLength: 10
+          maxLength: 500
+          example: Updated room description
+
+    Booking:
+      type: object
+      properties:
+        id:
+          type: string
+          example: 123
+        bookingId:
+          type: string
+          example: BK20260225001
+        userId:
+          type: string
+          example: 2
+        roomId:
+          type: string
+          example: 1
+        roomName:
+          type: string
+          example: Deluxe Room
+        checkIn:
+          type: string
+          format: date
+          example: 2026-02-25
+        checkOut:
+          type: string
+          format: date
+          example: 2026-02-27
+        guests:
+          type: integer
+          minimum: 1
+          maximum: 10
+          example: 2
+        totalAmount:
+          type: number
+          example: 5000
+        status:
+          type: string
+          enum: [confirmed, pending, cancelled]
+          example: confirmed
+        specialRequests:
+          type: string
+          example: Early check-in requested
+        createdAt:
+          type: string
+          format: date-time
+          example: 2026-02-19T10:30:00Z
+        guest:
+          type: object
+          properties:
+            name:
+              type: string
+              example: Jane Doe
+            email:
+              type: string
+              format: email
+              example: jane.doe@example.com
+            phone:
+              type: string
+              example: +91 9876543210
+
+    CreateBooking:
+      type: object
+      required:
+        - roomId
+        - checkIn
+        - checkOut
+        - guests
+        - guest
+      properties:
+        roomId:
+          type: string
+          example: 1
+        checkIn:
+          type: string
+          format: date
+          example: 2026-02-25
+        checkOut:
+          type: string
+          format: date
+          example: 2026-02-27
+        guests:
+          type: integer
+          minimum: 1
+          maximum: 10
+          example: 2
+        guest:
+          type: object
+          required:
+            - name
+            - email
+          properties:
+            name:
+              type: string
+              minLength: 2
+              maxLength: 100
+              example: John Doe
+            email:
+              type: string
+              format: email
+              example: john.doe@example.com
+            phone:
+              type: string
+              example: +91 9876543210
+        specialRequests:
+          type: string
+          example: Early check-in requested
+
+    UpdateBooking:
+      type: object
+      properties:
+        checkIn:
+          type: string
+          format: date
+          example: 2026-02-26
+        checkOut:
+          type: string
+          format: date
+          example: 2026-02-28
+        guests:
+          type: integer
+          minimum: 1
+          maximum: 10
+          example: 3
+        specialRequests:
+          type: string
+          example: Late check-out requested
+
+    RevenueAnalytics:
+      type: object
+      properties:
+        totalRevenue:
+          type: number
+          example: 450000
+        growth:
+          type: number
+          example: 12.5
+        bySource:
+          type: object
+          properties:
+            rooms:
+              type: number
+              example: 320000
+            dining:
+              type: number
+              example: 80000
+            services:
+              type: number
+              example: 30000
+            other:
+              type: number
+              example: 20000
+        monthly:
+          type: array
+          items:
+            type: object
+            properties:
+              month:
+                type: string
+                example: Jan
+              revenue:
+                type: number
+                example: 38000
+              expenses:
+                type: number
+                example: 28000
+              profit:
+                type: number
+                example: 10000
+
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 10
+        total:
+          type: integer
+          example: 25
+        totalPages:
+          type: integer
+          example: 3
+
+    Error:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              example: VALIDATION_ERROR
+            message:
+              type: string
+              example: Invalid input data
+            details:
+              type: object
+              properties:
+                field:
+                  type: string
+                  example: email
+                issue:
+                  type: string
+                  example: Invalid email format
+
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT authentication token
+
+tags:
+  - name: Authentication
+    description: User authentication and authorization
+  - name: Rooms
+    description: Room management operations
+  - name: Bookings
+    description: Booking management operations
+  - name: Users
+    description: User management operations
+  - name: Analytics
+    description: Analytics and reporting operations
