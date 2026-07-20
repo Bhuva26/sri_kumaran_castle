@@ -143,7 +143,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .then((response: any) => {
           dispatch({ type: 'LOAD_USER_SUCCESS', payload: response.data.user })
         })
-        .catch(() => {
+        .catch((error) => {
+          console.error('Failed to load user from stored token:', error)
           localStorage.removeItem('token')
           dispatch({ type: 'LOAD_USER_FAILURE' })
         })

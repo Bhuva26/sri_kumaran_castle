@@ -165,6 +165,7 @@ router.post('/chatbot', optionalAuth, [
             };
             suggestions = ['View All Rooms', 'Book Now', 'Change Dates'];
           } catch (error) {
+            console.error('Chatbot availability lookup error:', error);
             response = "I'm having trouble checking availability right now. Please try again or call our front desk.";
             suggestions = ['Try Again', 'Call Front Desk'];
           }
@@ -188,6 +189,7 @@ router.post('/chatbot', optionalAuth, [
               suggestions = ['Standard Rooms', 'Deluxe Rooms', 'All Room Types'];
             }
           } catch (error) {
+            console.error('Chatbot pricing lookup error:', error);
             response = "I'm having trouble retrieving pricing information. Please try again later.";
           }
         } else {
