@@ -1,8 +1,9 @@
 const express = require('express');
-const { body, validationResult } = require('express-validator');
+const { body } = require('express-validator');
 const Room = require('../models/Room');
 const Booking = require('../models/Booking');
 const { protect, optionalAuth } = require('../middleware/auth');
+const { sendSuccess, sendError, handleValidationErrors } = require('../utils');
 
 const router = express.Router();
 
@@ -123,18 +124,8 @@ function extractGuests(message) {
 // @access  Public (with optional auth)
 router.post('/chatbot', optionalAuth, [
   body('message').trim().isLength({ min: 1, max: 500 }).withMessage('Message must be between 1 and 500 characters')
-], async (req, res) => {
+], handleValidationErrors, async (req, res) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
-    }
-
     const { message, context = {} } = req.body;
     const intent = detectIntent(message);
     const roomType = extractRoomType(message);
@@ -276,22 +267,17 @@ router.post('/chatbot', optionalAuth, [
         suggestions = ['Check Availability', 'Room Pricing', 'Book Now', 'Contact Us'];
     }
 
-    res.json({
-      success: true,
-      data: {
-        response,
-        suggestions,
-        data,
-        intent,
-        timestamp: new Date().toISOString(),
-        sessionId: req.sessionID || 'anonymous'
-      }
+    sendSuccess(res, {
+      response,
+      suggestions,
+      data,
+      intent,
+      timestamp: new Date().toISOString(),
+      sessionId: req.sessionID || 'anonymous'
     });
   } catch (error) {
     console.error('Chatbot error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Chatbot service temporarily unavailable',
+    sendError(res, 500, 'Chatbot service temporarily unavailable', {
       data: {
         response: "I'm experiencing some technical difficulties. Please try again later or call our front desk at +91-1234567890.",
         suggestions: ['Try Again', 'Call Front Desk', 'Contact Support']
@@ -309,18 +295,8 @@ router.post('/recommendations', optionalAuth, [
   body('preferences').optional().isArray().withMessage('Preferences must be an array'),
   body('checkIn').optional().isISO8601().withMessage('Invalid check-in date'),
   body('checkOut').optional().isISO8601().withMessage('Invalid check-out date')
-], async (req, res) => {
+], handleValidationErrors, async (req, res) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
-    }
-
     const { budget, guests = 1, preferences = [], checkIn, checkOut } = req.body;
 
     // Build recommendation query
@@ -407,30 +383,24 @@ router.post('/recommendations', optionalAuth, [
     const topRecommendations = scoredRooms.filter(room => room.isRecommended).slice(0, 3);
     const otherOptions = scoredRooms.filter(room => !room.isRecommended).slice(0, 3);
 
-    res.json({
-      success: true,
-      data: {
-        recommendations: {
-          top: topRecommendations,
-          other: otherOptions,
-          total: scoredRooms.length
-        },
-        criteria: {
-          budget,
-          guests,
-          preferences,
-          checkIn,
-          checkOut
-        },
-        timestamp: new Date().toISOString()
-      }
+    sendSuccess(res, {
+      recommendations: {
+        top: topRecommendations,
+        other: otherOptions,
+        total: scoredRooms.length
+      },
+      criteria: {
+        budget,
+        guests,
+        preferences,
+        checkIn,
+        checkOut
+      },
+      timestamp: new Date().toISOString()
     });
   } catch (error) {
     console.error('Recommendations error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Error generating recommendations'
-    });
+    sendError(res, 500, 'Error generating recommendations');
   }
 });
 
@@ -465,25 +435,19 @@ router.post('/sentiment/analyze', protect, require('express-validator').body('te
       }
     }
     
-    res.json({
-      success: true,
-      data: {
-        sentiment,
-        score: Math.round(score * 100) / 100,
-        confidence: Math.round(confidence * 100) / 100,
-        analysis: {
-          positiveWords: positiveCount,
-          negativeWords: negativeCount,
-          totalWords: words.length
-        }
+    sendSuccess(res, {
+      sentiment,
+      score: Math.round(score * 100) / 100,
+      confidence: Math.round(confidence * 100) / 100,
+      analysis: {
+        positiveWords: positiveCount,
+        negativeWords: negativeCount,
+        totalWords: words.length
       }
     });
   } catch (error) {
     console.error('Sentiment analysis error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Error analyzing sentiment'
-    });
+    sendError(res, 500, 'Error analyzing sentiment');
   }
 });
 

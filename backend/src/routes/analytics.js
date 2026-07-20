@@ -4,6 +4,7 @@ const Room = require('../models/Room');
 const User = require('../models/User');
 const Review = require('../models/Review');
 const { protect, authorize } = require('../middleware/auth');
+const { sendSuccess, sendError, getDateRange } = require('../utils');
 
 const router = express.Router();
 
@@ -12,10 +13,7 @@ const router = express.Router();
 // @access  Private (Admin/Staff only)
 router.get('/dashboard', protect, authorize('admin', 'staff'), async (req, res) => {
   try {
-    const { startDate, endDate } = req.query;
-    
-    const start = startDate ? new Date(startDate) : new Date(new Date().setDate(new Date().getDate() - 30));
-    const end = endDate ? new Date(endDate) : new Date();
+    const { start, end } = getDateRange(req.query);
 
     // Get all analytics data in parallel
     const [
@@ -138,32 +136,26 @@ router.get('/dashboard', protect, authorize('admin', 'staff'), async (req, res) 
     const totalReviews = reviewStats[0]?.totalReviews || 0;
     const averageRating = reviewStats[0]?.averageRating || 0;
 
-    res.json({
-      success: true,
-      data: {
-        overview: {
-          totalBookings,
-          totalRevenue,
-          totalRooms,
-          totalUsers,
-          totalReviews,
-          averageRating: Math.round(averageRating * 100) / 100,
-          period: { startDate: start, endDate: end }
-        },
-        bookingStats,
-        roomStats,
-        userStats,
-        reviewStats: reviewStats[0] || { totalReviews: 0, averageRating: 0, sentimentCounts: [] },
-        revenueStats,
-        occupancyStats
-      }
+    sendSuccess(res, {
+      overview: {
+        totalBookings,
+        totalRevenue,
+        totalRooms,
+        totalUsers,
+        totalReviews,
+        averageRating: Math.round(averageRating * 100) / 100,
+        period: { startDate: start, endDate: end }
+      },
+      bookingStats,
+      roomStats,
+      userStats,
+      reviewStats: reviewStats[0] || { totalReviews: 0, averageRating: 0, sentimentCounts: [] },
+      revenueStats,
+      occupancyStats
     });
   } catch (error) {
     console.error('Dashboard analytics error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching dashboard analytics'
-    });
+    sendError(res, 500, 'Server error fetching dashboard analytics');
   }
 });
 
@@ -172,10 +164,8 @@ router.get('/dashboard', protect, authorize('admin', 'staff'), async (req, res) 
 // @access  Private (Admin/Staff only)
 router.get('/revenue', protect, authorize('admin', 'staff'), async (req, res) => {
   try {
-    const { startDate, endDate, period = 'daily' } = req.query;
-    
-    const start = startDate ? new Date(startDate) : new Date(new Date().setDate(new Date().getDate() - 30));
-    const end = endDate ? new Date(endDate) : new Date();
+    const { period = 'daily' } = req.query;
+    const { start, end } = getDateRange(req.query);
 
     let groupBy;
     switch (period) {
@@ -249,21 +239,15 @@ router.get('/revenue', protect, authorize('admin', 'staff'), async (req, res) =>
       { $sort: { revenue: -1 } }
     ]);
 
-    res.json({
-      success: true,
-      data: {
-        revenueData,
-        revenueByRoomType,
-        period,
-        dateRange: { startDate: start, endDate: end }
-      }
+    sendSuccess(res, {
+      revenueData,
+      revenueByRoomType,
+      period,
+      dateRange: { startDate: start, endDate: end }
     });
   } catch (error) {
     console.error('Revenue analytics error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching revenue analytics'
-    });
+    sendError(res, 500, 'Server error fetching revenue analytics');
   }
 });
 
@@ -272,10 +256,7 @@ router.get('/revenue', protect, authorize('admin', 'staff'), async (req, res) =>
 // @access  Private (Admin/Staff only)
 router.get('/occupancy', protect, authorize('admin', 'staff'), async (req, res) => {
   try {
-    const { startDate, endDate } = req.query;
-    
-    const start = startDate ? new Date(startDate) : new Date(new Date().setDate(new Date().getDate() - 30));
-    const end = endDate ? new Date(endDate) : new Date();
+    const { start, end } = getDateRange(req.query);
 
     // Get occupancy by room type
     const occupancyByRoomType = await Booking.aggregate([
@@ -351,20 +332,14 @@ router.get('/occupancy', protect, authorize('admin', 'staff'), async (req, res) 
       { $sort: { date: 1 } }
     ]);
 
-    res.json({
-      success: true,
-      data: {
-        occupancyByRoomType,
-        dailyOccupancy,
-        dateRange: { startDate: start, endDate: end }
-      }
+    sendSuccess(res, {
+      occupancyByRoomType,
+      dailyOccupancy,
+      dateRange: { startDate: start, endDate: end }
     });
   } catch (error) {
     console.error('Occupancy analytics error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching occupancy analytics'
-    });
+    sendError(res, 500, 'Server error fetching occupancy analytics');
   }
 });
 
@@ -373,10 +348,7 @@ router.get('/occupancy', protect, authorize('admin', 'staff'), async (req, res) 
 // @access  Private (Admin/Staff only)
 router.get('/performance', protect, authorize('admin', 'staff'), async (req, res) => {
   try {
-    const { startDate, endDate } = req.query;
-    
-    const start = startDate ? new Date(startDate) : new Date(new Date().setDate(new Date().getDate() - 30));
-    const end = endDate ? new Date(endDate) : new Date();
+    const { start, end } = getDateRange(req.query);
 
     // Get top performing rooms
     const topRooms = await Booking.aggregate([
@@ -454,27 +426,21 @@ router.get('/performance', protect, authorize('admin', 'staff'), async (req, res
       ? (satisfactionStats[0].positiveReviews / satisfactionStats[0].totalReviews) * 100 
       : 0;
 
-    res.json({
-      success: true,
-      data: {
-        topRooms,
-        metrics: {
-          cancellationRate: Math.round(cancellationRate * 100) / 100,
-          averageStay: stayStats[0]?.averageNights || 0,
-          totalNights: stayStats[0]?.totalNights || 0,
-          satisfactionRate: Math.round(satisfactionRate * 100) / 100,
-          averageRating: satisfactionStats[0]?.averageRating || 0,
-          totalReviews: satisfactionStats[0]?.totalReviews || 0
-        },
-        dateRange: { startDate: start, endDate: end }
-      }
+    sendSuccess(res, {
+      topRooms,
+      metrics: {
+        cancellationRate: Math.round(cancellationRate * 100) / 100,
+        averageStay: stayStats[0]?.averageNights || 0,
+        totalNights: stayStats[0]?.totalNights || 0,
+        satisfactionRate: Math.round(satisfactionRate * 100) / 100,
+        averageRating: satisfactionStats[0]?.averageRating || 0,
+        totalReviews: satisfactionStats[0]?.totalReviews || 0
+      },
+      dateRange: { startDate: start, endDate: end }
     });
   } catch (error) {
     console.error('Performance analytics error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching performance analytics'
-    });
+    sendError(res, 500, 'Server error fetching performance analytics');
   }
 });
 
