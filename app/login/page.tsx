@@ -21,12 +21,13 @@ export default function LoginPage() {
     e.preventDefault()
     
     try {
-      await login(formData.email, formData.password)
-      
-      // Redirect based on role after successful login
-      if (formData.role === "admin") {
+      const loggedInUser = await login(formData.email, formData.password)
+
+      // Redirect based on the authenticated user's actual role, not the
+      // client-selected dropdown value.
+      if (loggedInUser?.role === "admin") {
         router.push("/admin/dashboard")
-      } else if (formData.role === "staff") {
+      } else if (loggedInUser?.role === "staff") {
         router.push("/staff/dashboard")
       } else {
         router.push("/dashboard")
