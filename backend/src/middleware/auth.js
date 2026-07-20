@@ -116,97 +116,68 @@ const requireVerification = (req, res, next) => {
   next();
 };
 
-// Middleware to check if booking belongs to user
-const authorizeBookingAccess = async (req, res, next) => {
+// Factory for middleware that loads a user-owned resource and authorizes access.
+// Admins and staff can access any resource; regular users only their own.
+// The loaded document is attached to req[reqKey] for downstream handlers.
+const authorizeResourceAccess = ({
+  modelName,
+  paramKeys,
+  reqKey,
+  resourceLabel
+}) => async (req, res, next) => {
   try {
-    const Booking = require('../models/Booking');
-    const bookingId = req.params.id || req.params.bookingId;
-    
-    const booking = await Booking.findById(bookingId).populate('user');
-    
-    if (!booking) {
+    const Model = require(`../models/${modelName}`);
+    const resourceId = paramKeys.map((key) => req.params[key]).find(Boolean);
+
+    const resource = await Model.findById(resourceId).populate('user');
+
+    if (!resource) {
       return res.status(404).json({
         success: false,
-        message: 'Booking not found.'
+        message: `${resourceLabel} not found.`
       });
     }
 
-    // Admin can access any booking
-    if (req.user.role === 'admin') {
-      req.booking = booking;
+    // Admin and staff can access any resource
+    if (req.user.role === 'admin' || req.user.role === 'staff') {
+      req[reqKey] = resource;
       return next();
     }
 
-    // Staff can access any booking
-    if (req.user.role === 'staff') {
-      req.booking = booking;
-      return next();
-    }
-
-    // User can only access their own bookings
-    if (booking.user._id.toString() !== req.user._id.toString()) {
+    // User can only access their own resources
+    if (resource.user._id.toString() !== req.user._id.toString()) {
       return res.status(403).json({
         success: false,
-        message: 'Access denied. You can only access your own bookings.'
+        message: `Access denied. You can only access your own ${reqKey}s.`
       });
     }
 
-    req.booking = booking;
+    req[reqKey] = resource;
     next();
   } catch (error) {
-    console.error('Booking authorization error:', error);
+    console.error(`${resourceLabel} authorization error:`, error);
     res.status(500).json({
       success: false,
-      message: 'Server error in booking authorization.'
+      message: `Server error in ${reqKey} authorization.`
     });
   }
 };
+
+// Middleware to check if booking belongs to user
+const authorizeBookingAccess = authorizeResourceAccess({
+  modelName: 'Booking',
+  paramKeys: ['id', 'bookingId'],
+  reqKey: 'booking',
+  resourceLabel: 'Booking'
+});
 
 // Middleware to check if review belongs to user
-const authorizeReviewAccess = async (req, res, next) => {
-  try {
-    const Review = require('../models/Review');
-    const reviewId = req.params.id || req.params.reviewId;
-    
-    const review = await Review.findById(reviewId).populate('user');
-    
-    if (!review) {
-      return res.status(404).json({
-        success: false,
-        message: 'Review not found.'
-      });
-    }
-
-    // Admin can access any review
-    if (req.user.role === 'admin') {
-      req.review = review;
-      return next();
-    }
-
-    // Staff can access any review for moderation
-    if (req.user.role === 'staff') {
-      req.review = review;
-      return next();
-    }
-
-    // User can only access their own reviews
-    if (review.user._id.toString() !== req.user._id.toString()) {
-      return res.status(403).json({
-        success: false,
-        message: 'Access denied. You can only access your own reviews.'
-      });
-    }
-
-    req.review = review;
-    next();
-  } catch (error) {
-    console.error('Review authorization error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error in review authorization.'
-    });
-  }
-};
+const authorizeReviewAccess = authorizeResourceAccess({
+  modelName: 'Review',
+  paramKeys: ['id', 'reviewId'],
+  reqKey: 'review',
+  resourceLabel: 'Review'
+});
 
 // Optional authentication middleware (doesn't fail if no token)
 const optionalAuth = async (req, res, next) => {

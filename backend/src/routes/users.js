@@ -1,9 +1,17 @@
 const express = require('express');
-const { body, validationResult } = require('express-validator');
+const { body } = require('express-validator');
 const User = require('../models/User');
 const Booking = require('../models/Booking');
 const Review = require('../models/Review');
 const { protect, authorize, authorizeOwner } = require('../middleware/auth');
+const {
+  sendSuccess,
+  sendError,
+  handleValidationErrors,
+  getPagination,
+  getSort,
+  buildPaginationMeta
+} = require('../utils');
 
 const router = express.Router();
 
@@ -12,18 +20,11 @@ const router = express.Router();
 // @access  Private (Admin/Staff only)
 router.get('/', protect, authorize('admin', 'staff'), async (req, res) => {
   try {
-    const {
-      page = 1,
-      limit = 10,
-      role,
-      search,
-      sortBy = 'createdAt',
-      sortOrder = 'desc'
-    } = req.query;
+    const { role, search } = req.query;
 
     // Build query
     const query = {};
-    
+
     if (role) {
       query.role = role;
     }
@@ -36,41 +37,26 @@ router.get('/', protect, authorize('admin', 'staff'), async (req, res) => {
       ];
     }
 
-    // Sorting
-    const sortOptions = {};
-    sortOptions[sortBy] = sortOrder === 'desc' ? -1 : 1;
-
-    // Pagination
-    const skip = (parseInt(page) - 1) * parseInt(limit);
+    const sortOptions = getSort(req.query);
+    const { page, limit, skip } = getPagination(req.query);
 
     // Execute query
     const users = await User.find(query)
       .select('-password')
       .sort(sortOptions)
       .skip(skip)
-      .limit(parseInt(limit));
+      .limit(limit);
 
     // Get total count
     const total = await User.countDocuments(query);
 
-    res.json({
-      success: true,
-      data: {
-        users,
-        pagination: {
-          page: parseInt(page),
-          limit: parseInt(limit),
-          total,
-          pages: Math.ceil(total / parseInt(limit))
-        }
-      }
+    sendSuccess(res, {
+      users,
+      pagination: buildPaginationMeta(page, limit, total)
     });
   } catch (error) {
     console.error('Get users error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching users'
-    });
+    sendError(res, 500, 'Server error fetching users');
   }
 });
 
@@ -85,24 +71,13 @@ router.get('/:id', protect, authorizeOwner('user'), async (req, res) => {
       .populate('reviews');
 
     if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: 'User not found'
-      });
+      return sendError(res, 404, 'User not found');
     }
 
-    res.json({
-      success: true,
-      data: {
-        user
-      }
-    });
+    sendSuccess(res, { user });
   } catch (error) {
     console.error('Get user error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching user'
-    });
+    sendError(res, 500, 'Server error fetching user');
   }
 });
 
@@ -113,18 +88,8 @@ router.put('/:id', protect, [
   body('name').optional().trim().isLength({ min: 2, max: 50 }).withMessage('Name must be between 2 and 50 characters'),
   body('phone').optional().matches(/^[6-9]\d{9}$/).withMessage('Please provide a valid 10-digit phone number'),
   body('role').optional().isIn(['user', 'staff', 'admin']).withMessage('Invalid role')
-], async (req, res) => {
+], handleValidationErrors, async (req, res) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
-    }
-
     const { name, phone, role, isVerified, preferences } = req.body;
     const updateData = {};
 
@@ -144,10 +109,7 @@ router.put('/:id', protect, [
     // Check if user exists
     const user = await User.findById(req.params.id);
     if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: 'User not found'
-      });
+      return sendError(res, 404, 'User not found');
     }
 
     // Update user
@@ -157,19 +119,10 @@ router.put('/:id', protect, [
       { new: true, runValidators: true }
     ).select('-password');
 
-    res.json({
-      success: true,
-      message: 'User updated successfully',
-      data: {
-        user: updatedUser
-      }
-    });
+    sendSuccess(res, { user: updatedUser }, 'User updated successfully');
   } catch (error) {
     console.error('Update user error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error updating user'
-    });
+    sendError(res, 500, 'Server error updating user');
   }
 });
 
@@ -181,10 +134,7 @@ router.delete('/:id', protect, authorize('admin'), async (req, res) => {
     const user = await User.findById(req.params.id);
 
     if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: 'User not found'
-      });
+      return sendError(res, 404, 'User not found');
     }
 
     // Check if user has active bookings
@@ -194,24 +144,15 @@ router.delete('/:id', protect, authorize('admin'), async (req, res) => {
     });
 
     if (activeBookings > 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'Cannot delete user with active bookings'
-      });
+      return sendError(res, 400, 'Cannot delete user with active bookings');
     }
 
     await User.findByIdAndDelete(req.params.id);
 
-    res.json({
-      success: true,
-      message: 'User deleted successfully'
-    });
+    sendSuccess(res, undefined, 'User deleted successfully');
   } catch (error) {
     console.error('Delete user error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error deleting user'
-    });
+    sendError(res, 500, 'Server error deleting user');
   }
 });
 
@@ -220,56 +161,35 @@ router.delete('/:id', protect, authorize('admin'), async (req, res) => {
 // @access  Private (with authorization)
 router.get('/:id/bookings', protect, authorizeOwner('user'), async (req, res) => {
   try {
-    const {
-      page = 1,
-      limit = 10,
-      status,
-      sortBy = 'createdAt',
-      sortOrder = 'desc'
-    } = req.query;
+    const { status } = req.query;
 
     // Build query
     const query = { user: req.params.id };
-    
+
     if (status) {
       query.status = status;
     }
 
-    // Sorting
-    const sortOptions = {};
-    sortOptions[sortBy] = sortOrder === 'desc' ? -1 : 1;
-
-    // Pagination
-    const skip = (parseInt(page) - 1) * parseInt(limit);
+    const sortOptions = getSort(req.query);
+    const { page, limit, skip } = getPagination(req.query);
 
     // Execute query
     const bookings = await Booking.find(query)
       .populate('room', 'name type images')
       .sort(sortOptions)
       .skip(skip)
-      .limit(parseInt(limit));
+      .limit(limit);
 
     // Get total count
     const total = await Booking.countDocuments(query);
 
-    res.json({
-      success: true,
-      data: {
-        bookings,
-        pagination: {
-          page: parseInt(page),
-          limit: parseInt(limit),
-          total,
-          pages: Math.ceil(total / parseInt(limit))
-        }
-      }
+    sendSuccess(res, {
+      bookings,
+      pagination: buildPaginationMeta(page, limit, total)
     });
   } catch (error) {
     console.error('Get user bookings error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching user bookings'
-    });
+    sendError(res, 500, 'Server error fetching user bookings');
   }
 });
 
@@ -278,22 +198,11 @@ router.get('/:id/bookings', protect, authorizeOwner('user'), async (req, res) =>
 // @access  Private (with authorization)
 router.get('/:id/reviews', protect, authorizeOwner('user'), async (req, res) => {
   try {
-    const {
-      page = 1,
-      limit = 10,
-      sortBy = 'createdAt',
-      sortOrder = 'desc'
-    } = req.query;
-
     // Build query
     const query = { user: req.params.id };
 
-    // Sorting
-    const sortOptions = {};
-    sortOptions[sortBy] = sortOrder === 'desc' ? -1 : 1;
-
-    // Pagination
-    const skip = (parseInt(page) - 1) * parseInt(limit);
+    const sortOptions = getSort(req.query);
+    const { page, limit, skip } = getPagination(req.query);
 
     // Execute query
     const reviews = await Review.find(query)
@@ -301,29 +210,18 @@ router.get('/:id/reviews', protect, authorizeOwner('user'), async (req, res) => 
       .populate('booking', 'bookingId checkIn checkOut')
       .sort(sortOptions)
       .skip(skip)
-      .limit(parseInt(limit));
+      .limit(limit);
 
     // Get total count
     const total = await Review.countDocuments(query);
 
-    res.json({
-      success: true,
-      data: {
-        reviews,
-        pagination: {
-          page: parseInt(page),
-          limit: parseInt(limit),
-          total,
-          pages: Math.ceil(total / parseInt(limit))
-        }
-      }
+    sendSuccess(res, {
+      reviews,
+      pagination: buildPaginationMeta(page, limit, total)
     });
   } catch (error) {
     console.error('Get user reviews error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching user reviews'
-    });
+    sendError(res, 500, 'Server error fetching user reviews');
   }
 });
 
@@ -335,34 +233,24 @@ router.post('/:id/verify', protect, authorize('admin'), async (req, res) => {
     const user = await User.findById(req.params.id);
 
     if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: 'User not found'
-      });
+      return sendError(res, 404, 'User not found');
     }
 
     user.isVerified = true;
     user.verificationToken = undefined;
     await user.save();
 
-    res.json({
-      success: true,
-      message: 'User verified successfully',
-      data: {
-        user: {
-          id: user._id,
-          name: user.name,
-          email: user.email,
-          isVerified: user.isVerified
-        }
+    sendSuccess(res, {
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        isVerified: user.isVerified
       }
-    });
+    }, 'User verified successfully');
   } catch (error) {
     console.error('Verify user error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error verifying user'
-    });
+    sendError(res, 500, 'Server error verifying user');
   }
 });
 

@@ -1,7 +1,15 @@
 const express = require('express');
-const { body, validationResult } = require('express-validator');
+const { body } = require('express-validator');
 const Review = require('../models/Review');
 const { protect, authorize, authorizeReviewAccess } = require('../middleware/auth');
+const {
+  sendSuccess,
+  sendError,
+  handleValidationErrors,
+  getPagination,
+  getSort,
+  buildPaginationMeta
+} = require('../utils');
 
 const router = express.Router();
 
@@ -11,19 +19,15 @@ const router = express.Router();
 router.get('/', async (req, res) => {
   try {
     const {
-      page = 1,
-      limit = 10,
       room,
       rating,
       sentiment,
-      status = 'approved',
-      sortBy = 'createdAt',
-      sortOrder = 'desc'
+      status = 'approved'
     } = req.query;
 
     // Build query
     const query = {};
-    
+
     if (room) {
       query.room = room;
     }
@@ -38,12 +42,8 @@ router.get('/', async (req, res) => {
 
     query['moderation.status'] = status;
 
-    // Sorting
-    const sortOptions = {};
-    sortOptions[sortBy] = sortOrder === 'desc' ? -1 : 1;
-
-    // Pagination
-    const skip = (parseInt(page) - 1) * parseInt(limit);
+    const sortOptions = getSort(req.query);
+    const { page, limit, skip } = getPagination(req.query);
 
     // Execute query
     const reviews = await Review.find(query)
@@ -52,29 +52,18 @@ router.get('/', async (req, res) => {
       .populate('booking', 'bookingId checkIn checkOut')
       .sort(sortOptions)
       .skip(skip)
-      .limit(parseInt(limit));
+      .limit(limit);
 
     // Get total count
     const total = await Review.countDocuments(query);
 
-    res.json({
-      success: true,
-      data: {
-        reviews,
-        pagination: {
-          page: parseInt(page),
-          limit: parseInt(limit),
-          total,
-          pages: Math.ceil(total / parseInt(limit))
-        }
-      }
+    sendSuccess(res, {
+      reviews,
+      pagination: buildPaginationMeta(page, limit, total)
     });
   } catch (error) {
     console.error('Get reviews error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching reviews'
-    });
+    sendError(res, 500, 'Server error fetching reviews');
   }
 });
 
@@ -90,24 +79,13 @@ router.get('/:id', async (req, res) => {
       .populate('response.respondedBy', 'name');
 
     if (!review) {
-      return res.status(404).json({
-        success: false,
-        message: 'Review not found'
-      });
+      return sendError(res, 404, 'Review not found');
     }
 
-    res.json({
-      success: true,
-      data: {
-        review
-      }
-    });
+    sendSuccess(res, { review });
   } catch (error) {
     console.error('Get review error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching review'
-    });
+    sendError(res, 500, 'Server error fetching review');
   }
 });
 
@@ -120,18 +98,8 @@ router.post('/', protect, [
   body('rating.overall').isInt({ min: 1, max: 5 }).withMessage('Overall rating must be between 1 and 5'),
   body('title').trim().isLength({ min: 2, max: 100 }).withMessage('Title must be between 2 and 100 characters'),
   body('comment').trim().isLength({ min: 10, max: 1000 }).withMessage('Comment must be between 10 and 1000 characters')
-], async (req, res) => {
+], handleValidationErrors, async (req, res) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
-    }
-
     const {
       room,
       booking,
@@ -145,10 +113,7 @@ router.post('/', protect, [
     // Check if review already exists for this booking
     const existingReview = await Review.findOne({ booking });
     if (existingReview) {
-      return res.status(400).json({
-        success: false,
-        message: 'Review already exists for this booking'
-      });
+      return sendError(res, 400, 'Review already exists for this booking');
     }
 
     // Create review
@@ -172,19 +137,10 @@ router.post('/', protect, [
       .populate('room', 'name type')
       .populate('booking', 'bookingId');
 
-    res.status(201).json({
-      success: true,
-      message: 'Review created successfully',
-      data: {
-        review: populatedReview
-      }
-    });
+    sendSuccess(res, { review: populatedReview }, 'Review created successfully', 201);
   } catch (error) {
     console.error('Create review error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error creating review'
-    });
+    sendError(res, 500, 'Server error creating review');
   }
 });
 
@@ -195,18 +151,8 @@ router.put('/:id', protect, authorizeReviewAccess, [
   body('rating.overall').optional().isInt({ min: 1, max: 5 }).withMessage('Overall rating must be between 1 and 5'),
   body('title').optional().trim().isLength({ min: 2, max: 100 }).withMessage('Title must be between 2 and 100 characters'),
   body('comment').optional().trim().isLength({ min: 10, max: 1000 }).withMessage('Comment must be between 10 and 1000 characters')
-], async (req, res) => {
+], handleValidationErrors, async (req, res) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
-    }
-
     const { rating, title, comment, images, tags } = req.body;
     const updateData = {};
 
@@ -226,19 +172,10 @@ router.put('/:id', protect, authorizeReviewAccess, [
     .populate('room', 'name type')
     .populate('booking', 'bookingId');
 
-    res.json({
-      success: true,
-      message: 'Review updated successfully',
-      data: {
-        review: updatedReview
-      }
-    });
+    sendSuccess(res, { review: updatedReview }, 'Review updated successfully');
   } catch (error) {
     console.error('Update review error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error updating review'
-    });
+    sendError(res, 500, 'Server error updating review');
   }
 });
 
@@ -250,24 +187,15 @@ router.delete('/:id', protect, authorizeReviewAccess, async (req, res) => {
     const review = await Review.findById(req.params.id);
 
     if (!review) {
-      return res.status(404).json({
-        success: false,
-        message: 'Review not found'
-      });
+      return sendError(res, 404, 'Review not found');
     }
 
     await Review.findByIdAndDelete(req.params.id);
 
-    res.json({
-      success: true,
-      message: 'Review deleted successfully'
-    });
+    sendSuccess(res, undefined, 'Review deleted successfully');
   } catch (error) {
     console.error('Delete review error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error deleting review'
-    });
+    sendError(res, 500, 'Server error deleting review');
   }
 });
 
@@ -279,27 +207,15 @@ router.post('/:id/helpful', protect, async (req, res) => {
     const review = await Review.findById(req.params.id);
 
     if (!review) {
-      return res.status(404).json({
-        success: false,
-        message: 'Review not found'
-      });
+      return sendError(res, 404, 'Review not found');
     }
 
     await review.markHelpful(req.user._id);
 
-    res.json({
-      success: true,
-      message: 'Review marked as helpful',
-      data: {
-        helpfulCount: review.helpful.count
-      }
-    });
+    sendSuccess(res, { helpfulCount: review.helpful.count }, 'Review marked as helpful');
   } catch (error) {
     console.error('Mark helpful error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error marking review as helpful'
-    });
+    sendError(res, 500, 'Server error marking review as helpful');
   }
 });
 
@@ -308,27 +224,14 @@ router.post('/:id/helpful', protect, async (req, res) => {
 // @access  Private (Admin/Staff only)
 router.post('/:id/respond', protect, authorize('admin', 'staff'), [
   body('content').trim().isLength({ min: 2, max: 1000 }).withMessage('Response must be between 2 and 1000 characters')
-], async (req, res) => {
+], handleValidationErrors, async (req, res) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
-    }
-
     const { content } = req.body;
 
     const review = await Review.findById(req.params.id);
 
     if (!review) {
-      return res.status(404).json({
-        success: false,
-        message: 'Review not found'
-      });
+      return sendError(res, 404, 'Review not found');
     }
 
     await review.addResponse(content, req.user._id);
@@ -337,19 +240,10 @@ router.post('/:id/respond', protect, authorize('admin', 'staff'), [
       .populate('user', 'name avatar')
       .populate('response.respondedBy', 'name');
 
-    res.json({
-      success: true,
-      message: 'Response added successfully',
-      data: {
-        review: updatedReview
-      }
-    });
+    sendSuccess(res, { review: updatedReview }, 'Response added successfully');
   } catch (error) {
     console.error('Add response error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error adding response'
-    });
+    sendError(res, 500, 'Server error adding response');
   }
 });
 
@@ -359,27 +253,14 @@ router.post('/:id/respond', protect, authorize('admin', 'staff'), [
 router.put('/:id/moderate', protect, authorize('admin'), [
   body('status').isIn(['pending', 'approved', 'rejected', 'flagged']).withMessage('Invalid moderation status'),
   body('rejectionReason').optional().trim().isLength({ max: 500 }).withMessage('Rejection reason cannot exceed 500 characters')
-], async (req, res) => {
+], handleValidationErrors, async (req, res) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
-    }
-
     const { status, rejectionReason } = req.body;
 
     const review = await Review.findById(req.params.id);
 
     if (!review) {
-      return res.status(404).json({
-        success: false,
-        message: 'Review not found'
-      });
+      return sendError(res, 404, 'Review not found');
     }
 
     review.moderation = {
@@ -395,19 +276,10 @@ router.put('/:id/moderate', protect, authorize('admin'), [
       .populate('user', 'name avatar')
       .populate('moderation.reviewedBy', 'name');
 
-    res.json({
-      success: true,
-      message: `Review ${status} successfully`,
-      data: {
-        review: updatedReview
-      }
-    });
+    sendSuccess(res, { review: updatedReview }, `Review ${status} successfully`);
   } catch (error) {
     console.error('Moderate review error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error moderating review'
-    });
+    sendError(res, 500, 'Server error moderating review');
   }
 });
 
@@ -420,24 +292,18 @@ router.get('/statistics/dashboard', protect, authorize('admin', 'staff'), async 
 
     const statistics = await Review.getStatistics(roomId);
 
-    res.json({
-      success: true,
-      data: {
-        statistics: statistics[0] || {
-          totalReviews: 0,
-          averageRating: 0,
-          ratingCounts: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
-          sentimentCounts: { positive: 0, neutral: 0, negative: 0 }
-        },
-        roomId
-      }
+    sendSuccess(res, {
+      statistics: statistics[0] || {
+        totalReviews: 0,
+        averageRating: 0,
+        ratingCounts: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
+        sentimentCounts: { positive: 0, neutral: 0, negative: 0 }
+      },
+      roomId
     });
   } catch (error) {
     console.error('Get review statistics error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching review statistics'
-    });
+    sendError(res, 500, 'Server error fetching review statistics');
   }
 });
 

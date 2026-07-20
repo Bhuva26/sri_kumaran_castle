@@ -1,8 +1,17 @@
 const express = require('express');
-const { body, validationResult } = require('express-validator');
+const { body } = require('express-validator');
 const Booking = require('../models/Booking');
 const Room = require('../models/Room');
 const { protect, authorize, authorizeBookingAccess } = require('../middleware/auth');
+const {
+  sendSuccess,
+  sendError,
+  handleValidationErrors,
+  getPagination,
+  getSort,
+  buildPaginationMeta,
+  getDateRange
+} = require('../utils');
 
 const router = express.Router();
 
@@ -11,15 +20,7 @@ const router = express.Router();
 // @access  Private
 router.get('/', protect, async (req, res) => {
   try {
-    const {
-      page = 1,
-      limit = 10,
-      status,
-      checkIn,
-      checkOut,
-      sortBy = 'createdAt',
-      sortOrder = 'desc'
-    } = req.query;
+    const { status, checkIn, checkOut } = req.query;
 
     // Build query based on user role
     let query = {};
@@ -44,12 +45,8 @@ router.get('/', protect, async (req, res) => {
       }
     }
 
-    // Sorting
-    const sortOptions = {};
-    sortOptions[sortBy] = sortOrder === 'desc' ? -1 : 1;
-
-    // Pagination
-    const skip = (parseInt(page) - 1) * parseInt(limit);
+    const sortOptions = getSort(req.query);
+    const { page, limit, skip } = getPagination(req.query);
 
     // Execute query
     const bookings = await Booking.find(query)
@@ -57,29 +54,18 @@ router.get('/', protect, async (req, res) => {
       .populate('room', 'name type images location')
       .sort(sortOptions)
       .skip(skip)
-      .limit(parseInt(limit));
+      .limit(limit);
 
     // Get total count
     const total = await Booking.countDocuments(query);
 
-    res.json({
-      success: true,
-      data: {
-        bookings,
-        pagination: {
-          page: parseInt(page),
-          limit: parseInt(limit),
-          total,
-          pages: Math.ceil(total / parseInt(limit))
-        }
-      }
+    sendSuccess(res, {
+      bookings,
+      pagination: buildPaginationMeta(page, limit, total)
     });
   } catch (error) {
     console.error('Get bookings error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching bookings'
-    });
+    sendError(res, 500, 'Server error fetching bookings');
   }
 });
 
@@ -95,18 +81,10 @@ router.get('/:id', protect, authorizeBookingAccess, async (req, res) => {
       .populate('lastUpdatedBy', 'name')
       .populate('timeline.updatedBy', 'name');
 
-    res.json({
-      success: true,
-      data: {
-        booking
-      }
-    });
+    sendSuccess(res, { booking });
   } catch (error) {
     console.error('Get booking error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching booking'
-    });
+    sendError(res, 500, 'Server error fetching booking');
   }
 });
 
@@ -124,18 +102,8 @@ router.post('/', protect, [
   body('guestDetails.email').isEmail().normalizeEmail().withMessage('Valid email is required'),
   body('guestDetails.phone').matches(/^[6-9]\d{9}$/).withMessage('Valid phone number is required'),
   body('payment.method').isIn(['cash', 'card', 'upi', 'bank-transfer', 'wallet']).withMessage('Invalid payment method')
-], async (req, res) => {
+], handleValidationErrors, async (req, res) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
-    }
-
     const {
       room: roomId,
       checkIn,
@@ -151,50 +119,32 @@ router.post('/', protect, [
     const checkOutDate = new Date(checkOut);
 
     if (checkInDate <= new Date()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Check-in date must be in the future'
-      });
+      return sendError(res, 400, 'Check-in date must be in the future');
     }
 
     if (checkOutDate <= checkInDate) {
-      return res.status(400).json({
-        success: false,
-        message: 'Check-out date must be after check-in date'
-      });
+      return sendError(res, 400, 'Check-out date must be after check-in date');
     }
 
     // Check room exists and is available
     const room = await Room.findById(roomId);
     if (!room) {
-      return res.status(404).json({
-        success: false,
-        message: 'Room not found'
-      });
+      return sendError(res, 404, 'Room not found');
     }
 
     if (!room.isActive || !room.availability.isAvailable) {
-      return res.status(400).json({
-        success: false,
-        message: 'Room is not available'
-      });
+      return sendError(res, 400, 'Room is not available');
     }
 
     // Check room capacity
     if (guests.adults > room.capacity.adults) {
-      return res.status(400).json({
-        success: false,
-        message: `Room can only accommodate ${room.capacity.adults} adults`
-      });
+      return sendError(res, 400, `Room can only accommodate ${room.capacity.adults} adults`);
     }
 
     // Check availability for dates
     const isAvailable = room.isAvailableForDates(checkIn, checkOut);
     if (!isAvailable) {
-      return res.status(400).json({
-        success: false,
-        message: 'Room is not available for the selected dates'
-      });
+      return sendError(res, 400, 'Room is not available for the selected dates');
     }
 
     // Calculate pricing
@@ -210,10 +160,7 @@ router.post('/', protect, [
     });
 
     if (existingBooking) {
-      return res.status(400).json({
-        success: false,
-        message: 'Room is already booked for these dates'
-      });
+      return sendError(res, 400, 'Room is already booked for these dates');
     }
 
     // Create booking
@@ -263,19 +210,10 @@ router.post('/', protect, [
       .populate('user', 'name email')
       .populate('room', 'name type images location');
 
-    res.status(201).json({
-      success: true,
-      message: 'Booking created successfully',
-      data: {
-        booking: populatedBooking
-      }
-    });
+    sendSuccess(res, { booking: populatedBooking }, 'Booking created successfully', 201);
   } catch (error) {
     console.error('Create booking error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error creating booking'
-    });
+    sendError(res, 500, 'Server error creating booking');
   }
 });
 
@@ -285,27 +223,14 @@ router.post('/', protect, [
 router.put('/:id/status', protect, authorize('admin', 'staff'), [
   body('status').isIn(['pending', 'confirmed', 'checked-in', 'checked-out', 'cancelled', 'no-show']).withMessage('Invalid status'),
   body('note').optional().trim().isLength({ max: 500 }).withMessage('Note cannot exceed 500 characters')
-], async (req, res) => {
+], handleValidationErrors, async (req, res) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
-    }
-
     const { status, note } = req.body;
 
     const booking = await Booking.findById(req.params.id).populate('room');
 
     if (!booking) {
-      return res.status(404).json({
-        success: false,
-        message: 'Booking not found'
-      });
+      return sendError(res, 404, 'Booking not found');
     }
 
     // Update booking status
@@ -326,19 +251,10 @@ router.put('/:id/status', protect, authorize('admin', 'staff'), [
       .populate('user', 'name email')
       .populate('room', 'name type');
 
-    res.json({
-      success: true,
-      message: `Booking status updated to ${status}`,
-      data: {
-        booking: updatedBooking
-      }
-    });
+    sendSuccess(res, { booking: updatedBooking }, `Booking status updated to ${status}`);
   } catch (error) {
     console.error('Update booking status error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error updating booking status'
-    });
+    sendError(res, 500, 'Server error updating booking status');
   }
 });
 
@@ -354,19 +270,13 @@ router.post('/:id/cancel', protect, authorizeBookingAccess, [
     const booking = await Booking.findById(req.params.id).populate('room');
 
     if (!booking) {
-      return res.status(404).json({
-        success: false,
-        message: 'Booking not found'
-      });
+      return sendError(res, 404, 'Booking not found');
     }
 
     // Check if booking can be cancelled
     const canCancel = booking.canBeCancelled();
     if (!canCancel.canCancel) {
-      return res.status(400).json({
-        success: false,
-        message: canCancel.reason
-      });
+      return sendError(res, 400, canCancel.reason);
     }
 
     // Calculate refund
@@ -397,20 +307,10 @@ router.post('/:id/cancel', protect, authorizeBookingAccess, [
       .populate('user', 'name email')
       .populate('room', 'name type');
 
-    res.json({
-      success: true,
-      message: 'Booking cancelled successfully',
-      data: {
-        booking: updatedBooking,
-        refund
-      }
-    });
+    sendSuccess(res, { booking: updatedBooking, refund }, 'Booking cancelled successfully');
   } catch (error) {
     console.error('Cancel booking error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error cancelling booking'
-    });
+    sendError(res, 500, 'Server error cancelling booking');
   }
 });
 
@@ -421,27 +321,14 @@ router.post('/:id/payment', protect, authorize('admin', 'staff'), [
   body('status').isIn(['pending', 'partial', 'paid', 'refunded', 'failed']).withMessage('Invalid payment status'),
   body('amount').optional().isNumeric().withMessage('Amount must be a number'),
   body('transactionId').optional().trim().isLength({ max: 100 }).withMessage('Transaction ID cannot exceed 100 characters')
-], async (req, res) => {
+], handleValidationErrors, async (req, res) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
-    }
-
     const { status, amount, transactionId } = req.body;
 
     const booking = await Booking.findById(req.params.id);
 
     if (!booking) {
-      return res.status(404).json({
-        success: false,
-        message: 'Booking not found'
-      });
+      return sendError(res, 404, 'Booking not found');
     }
 
     // Update payment
@@ -461,19 +348,10 @@ router.post('/:id/payment', protect, authorize('admin', 'staff'), [
       .populate('user', 'name email')
       .populate('room', 'name type');
 
-    res.json({
-      success: true,
-      message: 'Payment updated successfully',
-      data: {
-        booking: updatedBooking
-      }
-    });
+    sendSuccess(res, { booking: updatedBooking }, 'Payment updated successfully');
   } catch (error) {
     console.error('Update payment error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error updating payment'
-    });
+    sendError(res, 500, 'Server error updating payment');
   }
 });
 
@@ -482,10 +360,7 @@ router.post('/:id/payment', protect, authorize('admin', 'staff'), [
 // @access  Private (Admin/Staff only)
 router.get('/statistics/dashboard', protect, authorize('admin', 'staff'), async (req, res) => {
   try {
-    const { startDate, endDate } = req.query;
-
-    const start = startDate ? new Date(startDate) : new Date(new Date().setDate(new Date().getDate() - 30));
-    const end = endDate ? new Date(endDate) : new Date();
+    const { start, end } = getDateRange(req.query);
 
     const statistics = await Booking.getStatistics(start, end);
 
@@ -510,24 +385,18 @@ router.get('/statistics/dashboard', protect, authorize('admin', 'staff'), async 
       ])
     ]);
 
-    res.json({
-      success: true,
-      data: {
-        statistics: statistics[0] || { totalBookings: 0, totalRevenue: 0, statusBreakdown: [] },
-        totalRevenue: totalRevenue[0]?.total || 0,
-        totalBookings,
-        confirmedBookings,
-        cancelledBookings,
-        averageBookingValue: averageBookingValue[0]?.average || 0,
-        period: { startDate: start, endDate: end }
-      }
+    sendSuccess(res, {
+      statistics: statistics[0] || { totalBookings: 0, totalRevenue: 0, statusBreakdown: [] },
+      totalRevenue: totalRevenue[0]?.total || 0,
+      totalBookings,
+      confirmedBookings,
+      cancelledBookings,
+      averageBookingValue: averageBookingValue[0]?.average || 0,
+      period: { startDate: start, endDate: end }
     });
   } catch (error) {
     console.error('Get statistics error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching statistics'
-    });
+    sendError(res, 500, 'Server error fetching statistics');
   }
 });
 

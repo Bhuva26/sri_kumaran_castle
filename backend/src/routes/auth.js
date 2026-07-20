@@ -1,9 +1,10 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
-const { body, validationResult } = require('express-validator');
+const { body } = require('express-validator');
 const User = require('../models/User');
 const { protect } = require('../middleware/auth');
+const { sendSuccess, sendError, handleValidationErrors } = require('../utils');
 
 const router = express.Router();
 
@@ -23,18 +24,8 @@ router.post('/register', [
   body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
   body('phone').matches(/^[6-9]\d{9}$/).withMessage('Please provide a valid 10-digit phone number'),
   body('role').optional().isIn(['user', 'staff', 'admin']).withMessage('Invalid role')
-], async (req, res) => {
+], handleValidationErrors, async (req, res) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
-    }
-
     const { name, email, password, phone, role = 'user' } = req.body;
 
     // Check if user already exists
@@ -43,10 +34,11 @@ router.post('/register', [
     });
 
     if (existingUser) {
-      return res.status(400).json({
-        success: false,
-        message: existingUser.email === email ? 'Email already registered' : 'Phone number already registered'
-      });
+      return sendError(
+        res,
+        400,
+        existingUser.email === email ? 'Email already registered' : 'Phone number already registered'
+      );
     }
 
     // Create new user
@@ -61,27 +53,20 @@ router.post('/register', [
     // Generate token
     const token = generateToken(user._id);
 
-    res.status(201).json({
-      success: true,
-      message: 'User registered successfully',
-      data: {
-        user: {
-          id: user._id,
-          name: user.name,
-          email: user.email,
-          phone: user.phone,
-          role: user.role,
-          isVerified: user.isVerified
-        },
-        token
-      }
-    });
+    sendSuccess(res, {
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        role: user.role,
+        isVerified: user.isVerified
+      },
+      token
+    }, 'User registered successfully', 201);
   } catch (error) {
     console.error('Registration error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error during registration'
-    });
+    sendError(res, 500, 'Server error during registration');
   }
 });
 
@@ -91,38 +76,22 @@ router.post('/register', [
 router.post('/login', [
   body('email').isEmail().normalizeEmail().withMessage('Please provide a valid email'),
   body('password').notEmpty().withMessage('Password is required')
-], async (req, res) => {
+], handleValidationErrors, async (req, res) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
-    }
-
     const { email, password } = req.body;
 
     // Find user with password
     const user = await User.findByEmailWithPassword(email);
 
     if (!user) {
-      return res.status(401).json({
-        success: false,
-        message: 'Invalid email or password'
-      });
+      return sendError(res, 401, 'Invalid email or password');
     }
 
     // Check if password matches
     const isMatch = await user.comparePassword(password);
 
     if (!isMatch) {
-      return res.status(401).json({
-        success: false,
-        message: 'Invalid email or password'
-      });
+      return sendError(res, 401, 'Invalid email or password');
     }
 
     // Update last login
@@ -132,28 +101,21 @@ router.post('/login', [
     // Generate token
     const token = generateToken(user._id);
 
-    res.json({
-      success: true,
-      message: 'Login successful',
-      data: {
-        user: {
-          id: user._id,
-          name: user.name,
-          email: user.email,
-          phone: user.phone,
-          role: user.role,
-          isVerified: user.isVerified,
-          avatar: user.avatar
-        },
-        token
-      }
-    });
+    sendSuccess(res, {
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        role: user.role,
+        isVerified: user.isVerified,
+        avatar: user.avatar
+      },
+      token
+    }, 'Login successful');
   } catch (error) {
     console.error('Login error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error during login'
-    });
+    sendError(res, 500, 'Server error during login');
   }
 });
 
@@ -166,18 +128,10 @@ router.get('/me', protect, async (req, res) => {
       .populate('bookings')
       .populate('reviews');
 
-    res.json({
-      success: true,
-      data: {
-        user
-      }
-    });
+    sendSuccess(res, { user });
   } catch (error) {
     console.error('Get user error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching user data'
-    });
+    sendError(res, 500, 'Server error fetching user data');
   }
 });
 
@@ -187,18 +141,8 @@ router.get('/me', protect, async (req, res) => {
 router.put('/me', protect, [
   body('name').optional().trim().isLength({ min: 2, max: 50 }).withMessage('Name must be between 2 and 50 characters'),
   body('phone').optional().matches(/^[6-9]\d{9}$/).withMessage('Please provide a valid 10-digit phone number')
-], async (req, res) => {
+], handleValidationErrors, async (req, res) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
-    }
-
     const { name, phone, preferences } = req.body;
     const updateData = {};
 
@@ -212,19 +156,10 @@ router.put('/me', protect, [
       { new: true, runValidators: true }
     );
 
-    res.json({
-      success: true,
-      message: 'Profile updated successfully',
-      data: {
-        user
-      }
-    });
+    sendSuccess(res, { user }, 'Profile updated successfully');
   } catch (error) {
     console.error('Update profile error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error updating profile'
-    });
+    sendError(res, 500, 'Server error updating profile');
   }
 });
 
@@ -234,18 +169,8 @@ router.put('/me', protect, [
 router.post('/change-password', protect, [
   body('currentPassword').notEmpty().withMessage('Current password is required'),
   body('newPassword').isLength({ min: 6 }).withMessage('New password must be at least 6 characters')
-], async (req, res) => {
+], handleValidationErrors, async (req, res) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
-    }
-
     const { currentPassword, newPassword } = req.body;
 
     // Get user with password
@@ -255,26 +180,17 @@ router.post('/change-password', protect, [
     const isMatch = await user.comparePassword(currentPassword);
 
     if (!isMatch) {
-      return res.status(400).json({
-        success: false,
-        message: 'Current password is incorrect'
-      });
+      return sendError(res, 400, 'Current password is incorrect');
     }
 
     // Update password
     user.password = newPassword;
     await user.save();
 
-    res.json({
-      success: true,
-      message: 'Password changed successfully'
-    });
+    sendSuccess(res, undefined, 'Password changed successfully');
   } catch (error) {
     console.error('Change password error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error changing password'
-    });
+    sendError(res, 500, 'Server error changing password');
   }
 });
 
@@ -282,27 +198,20 @@ router.post('/change-password', protect, [
 // @desc    Logout user (client-side token removal)
 // @access  Private
 router.post('/logout', protect, (req, res) => {
-  res.json({
-    success: true,
-    message: 'Logout successful'
-  });
+  sendSuccess(res, undefined, 'Logout successful');
 });
 
 // @route   GET /api/auth/verify-token
 // @desc    Verify if token is valid
 // @access  Private
 router.get('/verify-token', protect, (req, res) => {
-  res.json({
-    success: true,
-    message: 'Token is valid',
-    data: {
-      user: {
-        id: req.user._id,
-        email: req.user.email,
-        role: req.user.role
-      }
+  sendSuccess(res, {
+    user: {
+      id: req.user._id,
+      email: req.user.email,
+      role: req.user.role
     }
-  });
+  }, 'Token is valid');
 });
 
 module.exports = router;

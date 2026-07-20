@@ -1,7 +1,14 @@
 const express = require('express');
-const { body, validationResult } = require('express-validator');
+const { body } = require('express-validator');
 const nodemailer = require('nodemailer');
 const { protect, authorize } = require('../middleware/auth');
+const {
+  sendSuccess,
+  sendError,
+  handleValidationErrors,
+  getPagination,
+  buildPaginationMeta
+} = require('../utils');
 
 const router = express.Router();
 
@@ -15,18 +22,8 @@ router.post('/', [
   body('subject').trim().isLength({ min: 2, max: 100 }).withMessage('Subject must be between 2 and 100 characters'),
   body('message').trim().isLength({ min: 10, max: 1000 }).withMessage('Message must be between 10 and 1000 characters'),
   body('type').optional().isIn(['inquiry', 'complaint', 'suggestion', 'booking-help', 'other']).withMessage('Invalid inquiry type')
-], async (req, res) => {
+], handleValidationErrors, async (req, res) => {
   try {
-    // Check for validation errors
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Validation failed',
-        errors: errors.array()
-      });
-    }
-
     const { name, email, phone, subject, message, type = 'inquiry' } = req.body;
 
     // Create contact entry (you can save to database if needed)
@@ -160,19 +157,10 @@ router.post('/', [
       // Continue even if email fails, but log the error
     }
 
-    res.status(201).json({
-      success: true,
-      message: 'Your message has been sent successfully. We will get back to you soon!',
-      data: {
-        contact: contactEntry
-      }
-    });
+    sendSuccess(res, { contact: contactEntry }, 'Your message has been sent successfully. We will get back to you soon!', 201);
   } catch (error) {
     console.error('Contact form error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error sending message'
-    });
+    sendError(res, 500, 'Server error sending message');
   }
 });
 
@@ -181,14 +169,7 @@ router.post('/', [
 // @access  Private (Admin/Staff only)
 router.get('/messages', protect, authorize('admin', 'staff'), async (req, res) => {
   try {
-    const {
-      page = 1,
-      limit = 10,
-      type,
-      status,
-      sortBy = 'createdAt',
-      sortOrder = 'desc'
-    } = req.query;
+    const { type, status } = req.query;
 
     // Build query (you would typically save contacts to a database)
     const query = {};
@@ -201,27 +182,18 @@ router.get('/messages', protect, authorize('admin', 'staff'), async (req, res) =
       query.status = status;
     }
 
+    const { page, limit } = getPagination(req.query);
+
     // For now, return empty array since we're not persisting contacts
     // In a real implementation, you would save to a Contact model and query here
 
-    res.json({
-      success: true,
-      data: {
-        messages: [],
-        pagination: {
-          page: parseInt(page),
-          limit: parseInt(limit),
-          total: 0,
-          pages: 0
-        }
-      }
+    sendSuccess(res, {
+      messages: [],
+      pagination: buildPaginationMeta(page, limit, 0)
     });
   } catch (error) {
     console.error('Get contact messages error:', error);
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching contact messages'
-    });
+    sendError(res, 500, 'Server error fetching contact messages');
   }
 });
 
