@@ -42,8 +42,12 @@ router.post('/', [
     };
 
     // Send email notification
+    let emailSent = false;
+    if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
+      console.warn('Contact form email not sent: EMAIL_USER/EMAIL_PASS not configured');
+    } else {
     try {
-      const transporter = nodemailer.createTransporter({
+      const transporter = nodemailer.createTransport({
         host: process.env.EMAIL_HOST || 'smtp.gmail.com',
         port: process.env.EMAIL_PORT || 587,
         secure: false,
@@ -155,14 +159,20 @@ router.post('/', [
 
       await transporter.sendMail(confirmationMailOptions);
 
+      emailSent = true;
     } catch (emailError) {
       console.error('Email sending error:', emailError);
-      // Continue even if email fails, but log the error
+      // Continue even if email fails, but log the error and report the
+      // degraded state back to the caller instead of silently claiming success.
+    }
     }
 
     res.status(201).json({
       success: true,
-      message: 'Your message has been sent successfully. We will get back to you soon!',
+      emailSent,
+      message: emailSent
+        ? 'Your message has been sent successfully. We will get back to you soon!'
+        : 'Your message has been received, but we could not send an email confirmation. Our team will still follow up with you.',
       data: {
         contact: contactEntry
       }

@@ -17,8 +17,12 @@ export async function GET() {
       backend: data 
     })
   } catch (error) {
+    console.error('Backend health check failed:', error)
     return NextResponse.json(
-      { error: 'Backend connection failed' },
+      {
+        error: 'Backend connection failed',
+        details: error instanceof Error ? error.message : String(error),
+      },
       { status: 500 }
     )
   }
