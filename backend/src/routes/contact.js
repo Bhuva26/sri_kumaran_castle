@@ -43,7 +43,7 @@ router.post('/', [
 
     // Send email notification
     try {
-      const transporter = nodemailer.createTransporter({
+      const transporter = nodemailer.createTransport({
         host: process.env.EMAIL_HOST || 'smtp.gmail.com',
         port: process.env.EMAIL_PORT || 587,
         secure: false,
@@ -54,7 +54,11 @@ router.post('/', [
       });
 
       const mailOptions = {
-        from: `"${name}" <${email}>`,
+        // Always send from our own authenticated address. Never build the
+        // From header from user input (prevents email header/SMTP injection
+        // and spoofing). The submitter's address is set as reply-to instead.
+        from: process.env.EMAIL_USER || 'info@kumarancastle.com',
+        replyTo: email,
         to: process.env.EMAIL_USER || 'info@kumarancastle.com',
         subject: `Contact Form: ${subject}`,
         html: `

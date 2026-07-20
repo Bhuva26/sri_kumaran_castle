@@ -5,6 +5,10 @@ const { protect, authorize, optionalAuth } = require('../middleware/auth');
 
 const router = express.Router();
 
+// Escape special regex characters so user input can't inject regex
+// operators (ReDoS / unintended matching) when used in a $regex query.
+const escapeRegex = (str) => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 // @route   GET /api/rooms
 // @desc    Get all rooms with filtering and pagination
 // @access  Public
@@ -56,10 +60,11 @@ router.get('/', optionalAuth, async (req, res) => {
 
     // Search functionality
     if (search) {
+      const safeSearch = escapeRegex(search);
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } },
-        { 'location.roomNumber': { $regex: search, $options: 'i' } }
+        { name: { $regex: safeSearch, $options: 'i' } },
+        { description: { $regex: safeSearch, $options: 'i' } },
+        { 'location.roomNumber': { $regex: safeSearch, $options: 'i' } }
       ];
     }
 

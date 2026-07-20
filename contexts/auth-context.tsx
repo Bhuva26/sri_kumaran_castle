@@ -113,7 +113,7 @@ function authReducer(state: AuthState, action: AuthAction): AuthState {
 }
 
 interface AuthContextType extends AuthState {
-  login: (email: string, password: string) => Promise<void>
+  login: (email: string, password: string) => Promise<User>
   register: (userData: {
     name: string
     email: string
@@ -153,53 +153,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = async (email: string, password: string) => {
     try {
       dispatch({ type: 'LOGIN_START' })
-      
-      // Demo authentication - accept any email/password
-      const demoUsers = [
-        { email: 'admin@hotel.com', password: 'admin123', role: 'admin', name: 'Admin User' },
-        { email: 'staff@hotel.com', password: 'staff123', role: 'staff', name: 'Staff User' },
-        { email: 'user@hotel.com', password: 'user123', role: 'user', name: 'Regular User' }
-      ]
-      
-      // Add debugging
-      console.log('Login attempt:', { email, password })
-      console.log('Available users:', demoUsers)
-      
-      // Simple login - match by password only for easier testing
-      const user = demoUsers.find(u => u.password === password)
-      
-      if (!user) {
-        console.log('No user found with password:', password)
-        dispatch({ type: 'LOGIN_FAILURE', payload: 'Invalid email or password' })
-        throw new Error('Invalid email or password')
-      }
-      
-      console.log('User found:', user)
-      
-      const token = 'demo-token-' + Date.now()
-      
-      // Store token
+
+      const response = await apiClient.login(email, password) as any
+      const { user, token } = response.data
+
       localStorage.setItem('token', token)
-      
-      const userData: User = {
-        _id: '1',
-        email: user.email,
-        name: user.name,
-        role: user.role as 'admin' | 'staff' | 'user',
-        phone: '+91 4286 123456',
-        isVerified: true,
-        preferences: {
-          notifications: true,
-          newsletter: false,
-          language: 'en'
-        },
-        bookings: [],
-        reviews: [],
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
-      }
-      
-      dispatch({ type: 'LOGIN_SUCCESS', payload: { user: userData, token } })
+
+      dispatch({ type: 'LOGIN_SUCCESS', payload: { user, token } })
+      return user
     } catch (error: any) {
       dispatch({ type: 'LOGIN_FAILURE', payload: error.message || 'Login failed' })
       throw error
@@ -214,10 +175,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }) => {
     try {
       dispatch({ type: 'REGISTER_START' })
-      const response = await apiClient.register(userData)
-      
-      const { user, token } = response as any
-      
+      const response = await apiClient.register(userData) as any
+      const { user, token } = response.data
+
       // Store token
       localStorage.setItem('token', token)
       

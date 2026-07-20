@@ -21,8 +21,7 @@ router.post('/register', [
   body('name').trim().isLength({ min: 2, max: 50 }).withMessage('Name must be between 2 and 50 characters'),
   body('email').isEmail().normalizeEmail().withMessage('Please provide a valid email'),
   body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
-  body('phone').matches(/^[6-9]\d{9}$/).withMessage('Please provide a valid 10-digit phone number'),
-  body('role').optional().isIn(['user', 'staff', 'admin']).withMessage('Invalid role')
+  body('phone').matches(/^[6-9]\d{9}$/).withMessage('Please provide a valid 10-digit phone number')
 ], async (req, res) => {
   try {
     // Check for validation errors
@@ -35,7 +34,10 @@ router.post('/register', [
       });
     }
 
-    const { name, email, password, phone, role = 'user' } = req.body;
+    const { name, email, password, phone } = req.body;
+    // Role is never taken from the request body to prevent privilege escalation.
+    // Elevated roles must be assigned by an admin via the user management routes.
+    const role = 'user';
 
     // Check if user already exists
     const existingUser = await User.findOne({ 
